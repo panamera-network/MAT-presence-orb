@@ -3,10 +3,12 @@ export const graphLineVertex = /* glsl */ `
   attribute float aEdgeSeed;
   attribute float aPulsePosition;
   attribute float aPulseStrength;
+  attribute float aVisibility;
   varying float vProgress;
   varying float vEdgeSeed;
   varying float vPulsePosition;
   varying float vPulseStrength;
+  varying float vVisibility;
   varying float vDepth;
 
   void main() {
@@ -16,7 +18,11 @@ export const graphLineVertex = /* glsl */ `
     vEdgeSeed = aEdgeSeed;
     vPulsePosition = aPulsePosition;
     vPulseStrength = aPulseStrength;
-    vDepth = smoothstep(-0.52, 0.52, position.z);
+    vVisibility = aVisibility;
+    float innerMask = 1.0 - smoothstep(0.18, 0.24, length(position));
+    float globalDepth = smoothstep(-0.52, 0.52, position.z);
+    float innerDepth = smoothstep(-0.13, 0.13, position.z);
+    vDepth = mix(globalDepth, innerDepth, innerMask);
   }
 `
 
@@ -27,23 +33,29 @@ export const graphLineFragment = /* glsl */ `
   varying float vEdgeSeed;
   varying float vPulsePosition;
   varying float vPulseStrength;
+  varying float vVisibility;
   varying float vDepth;
 
   void main() {
+    if (vVisibility < 0.5) discard;
     vec3 amber = vec3(1.0, 0.31, 0.035);
     vec3 gold = vec3(1.0, 0.58, 0.12);
     vec3 warmWhite = vec3(1.0, 0.94, 0.78);
     vec3 cyan = vec3(0.045, 0.82, 1.15);
 
-    float shifted = clamp(vProgress + (vEdgeSeed - 0.5) * 0.20, 0.0, 1.0);
+    float goldOnly = 1.0 - step(-0.5, vEdgeSeed);
+    float edgeSeed = max(vEdgeSeed, 0.0);
+    float shifted = clamp(vProgress + (edgeSeed - 0.5) * 0.20, 0.0, 1.0);
     vec3 warm = mix(amber, gold, smoothstep(0.0, 0.18, shifted));
     vec3 color = mix(warm, warmWhite, smoothstep(0.30, 0.58, shifted));
     color = mix(color, cyan, smoothstep(0.68, 0.92, shifted));
+    color = mix(color, gold, goldOnly);
 
-    float independentPulse = 0.72 + 0.28 * sin(uTime * (0.32 + vEdgeSeed * 0.31) + vEdgeSeed * 51.0);
+    float independentPulse = 0.72 + 0.28 * sin(uTime * (0.32 + edgeSeed * 0.31) + edgeSeed * 51.0);
     float pulseDistance = abs(vProgress - vPulsePosition);
     float travellingPulse = exp(-pow(pulseDistance * 31.0, 2.0)) * vPulseStrength;
-    color = mix(color, vec3(1.0, 0.98, 0.90), travellingPulse * 0.88);
+    vec3 pulseHighlight = mix(vec3(1.0, 0.98, 0.90), vec3(1.0, 0.68, 0.16), goldOnly);
+    color = mix(color, pulseHighlight, travellingPulse * 0.88);
 
     float depthLight = mix(0.50, 1.0, vDepth);
     float alpha = (0.22 + 0.25 * independentPulse) * depthLight + travellingPulse * 0.70;
@@ -72,7 +84,11 @@ export const graphNodeGlowVertex = /* glsl */ `
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mvPosition;
     float breathe = 0.91 + 0.09 * sin(uTime * (0.42 + aImportance * 0.28) + aColorMix * 37.0);
-    float depthScale = mix(0.76, 1.18, smoothstep(-0.52, 0.52, position.z));
+    float innerMask = 1.0 - smoothstep(0.18, 0.24, length(position));
+    float globalDepth = smoothstep(-0.52, 0.52, position.z);
+    float innerDepth = smoothstep(-0.13, 0.13, position.z);
+    float nodeDepth = mix(globalDepth, innerDepth, innerMask);
+    float depthScale = mix(0.76, 1.18, nodeDepth);
     float centerMask = smoothstep(1.0, 1.12, aImportance);
     float heartbeat = pow(max(0.0, sin(uTime * 1.12)), 7.0);
     float centerPulse = 1.0 + centerMask * (0.06 + heartbeat * 0.20);
@@ -84,7 +100,7 @@ export const graphNodeGlowVertex = /* glsl */ `
     vImportance = aImportance;
     vActivity = aActivity;
     vColorMix = aColorMix;
-    vDepth = smoothstep(-0.52, 0.52, position.z);
+    vDepth = nodeDepth;
     vCenterPulse = centerMask * (0.35 + heartbeat * 0.55);
   }
 `

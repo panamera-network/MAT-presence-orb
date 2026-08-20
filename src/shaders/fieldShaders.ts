@@ -17,7 +17,7 @@ export const filamentVertex = /* glsl */ `
       noise3(p * 2.2 + vec3(0.0, -age * 0.8, aSeed)),
       noise3(p * 2.0 + vec3(aSeed, 0.0, age * 0.7))
     );
-    p += drift * (0.045 + 0.085 * aProgress) * influence;
+    p += drift * (0.012 + 0.025 * aProgress) * influence;
     vProgress = aProgress;
     vSeed = aSeed;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
@@ -34,10 +34,10 @@ export const filamentFragment = /* glsl */ `
     float pulse = exp(-pow((vProgress - pulsePosition) * 10.0, 2.0));
     float flicker = 0.58 + 0.42 * sin(uTime * (2.2 + vSeed * 2.6) + vProgress * 19.0 + vSeed * 40.0);
     float taperBase = max(0.0, sin(clamp(vProgress, 0.0, 1.0) * 3.14159));
-    float taper = pow(taperBase, 0.28);
-    float alpha = taper * (0.16 + pulse * 0.84) * (0.52 + flicker * 0.48);
+    float taper = 0.48 + 0.52 * pow(taperBase, 0.32);
+    float alpha = taper * (0.25 + pulse * 0.88) * (0.58 + flicker * 0.42);
     vec3 color = mix(vec3(0.08, 0.34, 1.0), vec3(0.58, 0.95, 1.0), pulse + flicker * 0.22);
-    gl_FragColor = vec4(color * (0.8 + pulse * 2.4), alpha);
+    gl_FragColor = vec4(color * (1.28 + pulse * 2.85), alpha);
   }
 `
 

@@ -32,6 +32,7 @@ type GraphEdge = {
   start: number
   end: number
   seed: number
+  visible: boolean
   bendA: THREE.Vector3
   bendB: THREE.Vector3
 }
@@ -62,12 +63,16 @@ type GraphData = {
   random: () => number
 }
 
-const NODE_COUNT = 100
+export const INNER_LAYER_NODE_COUNT = 15
+const OUTER_LAYER_NODE_COUNT = 60
+const INNER_LAYER_END = 1 + INNER_LAYER_NODE_COUNT
+const NODE_COUNT = 1 + INNER_LAYER_NODE_COUNT + OUTER_LAYER_NODE_COUNT
 const OUTER_GEODESIC_FREQUENCY = 3
 const CLUSTER_COUNT = 6
 const EDGE_SEGMENTS = 9
 const MAX_PULSES = 12
 const SHOW_OUTER_NODE_SHELL = true
+const SHOW_OUTER_GRAPH_LINES = true
 const INNER_CORE_SCALE = 1.1799
 
 function randomDirection(random: () => number) {
@@ -77,7 +82,32 @@ function randomDirection(random: () => number) {
   return new THREE.Vector3(Math.cos(angle) * radius, Math.sin(angle) * radius, z)
 }
 
-function createGeodesicShell(frequency: number) {
+export function createInnerLayerAnchors() {
+  const random = createSeededRandom(0x15c0a11)
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5))
+  const layerPhase = 0.44
+
+  return Array.from({ length: INNER_LAYER_NODE_COUNT }, (_, layerIndex) => {
+    const normalizedY = 1 - ((layerIndex + 0.5) / INNER_LAYER_NODE_COUNT) * 2
+    const horizontalRadius = Math.sqrt(Math.max(0, 1 - normalizedY * normalizedY))
+    const angle = layerIndex * goldenAngle + layerPhase + (random() - 0.5) * 0.04
+    const yOffset = (random() - 0.5) * 0.018
+    const directionJitter = randomDirection(random)
+    const directionStrength = 0.008 + random() * 0.006
+    const radius = 0.116 + random() * 0.009
+
+    return new THREE.Vector3(
+      Math.cos(angle) * horizontalRadius,
+      normalizedY + yOffset,
+      Math.sin(angle) * horizontalRadius,
+    )
+      .addScaledVector(directionJitter, directionStrength)
+      .normalize()
+      .multiplyScalar(radius)
+  })
+}
+
+export function createGeodesicShell(frequency: number) {
   const goldenRatio = (1 + Math.sqrt(5)) / 2
   const baseVertices = [
     [-1, goldenRatio, 0], [1, goldenRatio, 0], [-1, -goldenRatio, 0], [1, -goldenRatio, 0],
@@ -175,12 +205,21 @@ function curvedPoint(
 
 function buildGraph(): GraphData {
   const random = createSeededRandom(0x0b51d14a)
+  const innerLayerAnchors = createInnerLayerAnchors()
   const nodes: GraphNode[] = []
   for (let index = 0; index < NODE_COUNT; index++) {
     const goldenAngle = Math.PI * (3 - Math.sqrt(5))
-    const layer = index === 0 ? 0 : index < 10 ? 1 : index < 40 ? 2 : 3
-    const layerCount = layer === 0 ? 1 : layer === 1 ? 9 : layer === 2 ? 30 : 60
-    const layerIndex = layer === 0 ? 0 : layer === 1 ? index - 1 : layer === 2 ? index - 10 : index - 40
+    const layer = index === 0 ? 0 : index < INNER_LAYER_END ? 1 : 2
+    const layerCount = layer === 0
+      ? 1
+      : layer === 1
+        ? INNER_LAYER_NODE_COUNT
+        : OUTER_LAYER_NODE_COUNT
+    const layerIndex = layer === 0
+      ? 0
+      : layer === 1
+        ? index - 1
+        : index - INNER_LAYER_END
     let base: THREE.Vector3
 
     if (layer === 0) {
@@ -188,21 +227,26 @@ function buildGraph(): GraphData {
     } else {
       const normalizedY = 1 - ((layerIndex + 0.5) / layerCount) * 2
       const horizontalRadius = Math.sqrt(Math.max(0, 1 - normalizedY * normalizedY))
-      const layerPhase = layer === 1 ? 0.44 : layer === 2 ? 1.31 : 2.17
-      const angle = layerIndex * goldenAngle + layerPhase + (random() - 0.5) * 0.22
-      const direction = new THREE.Vector3(
-        Math.cos(angle) * horizontalRadius,
-        normalizedY + (random() - 0.5) * 0.040,
-        Math.sin(angle) * horizontalRadius,
-      )
-        .addScaledVector(randomDirection(random), 0.032 + random() * 0.038)
-        .normalize()
-      const radius = layer === 1
-        ? 0.145 + random() * 0.025
-        : layer === 2
-          ? 0.285 + random() * 0.040
-          : 0.420 + random() * 0.050
-      base = direction.multiplyScalar(radius)
+      const layerPhase = layer === 1 ? 0.44 : 2.17
+      const angleRandom = random()
+      const yRandom = random()
+      const directionJitter = randomDirection(random)
+      const directionStrengthRandom = random()
+      const radiusRandom = random()
+
+      if (layer === 1) {
+        base = innerLayerAnchors[layerIndex].clone()
+      } else {
+        const angle = layerIndex * goldenAngle + layerPhase + (angleRandom - 0.5) * 0.22
+        const direction = new THREE.Vector3(
+          Math.cos(angle) * horizontalRadius,
+          normalizedY + (yRandom - 0.5) * 0.040,
+          Math.sin(angle) * horizontalRadius,
+        )
+          .addScaledVector(directionJitter, 0.032 + directionStrengthRandom * 0.038)
+          .normalize()
+        base = direction.multiplyScalar(0.392 + radiusRandom * 0.046)
+      }
     }
     const azimuth = Math.atan2(base.z, base.x)
     const cluster = Math.min(
@@ -220,10 +264,10 @@ function buildGraph(): GraphData {
     if (layer === 0) {
       colorMix = 0.94
     } else if (layer === 1) {
-      colorMix = 0.08 + random() * 0.12
+      colorMix = 0
     } else {
-      const colorBucket = layer === 2 ? (layerIndex * 17) % 30 : (layerIndex * 17) % 60
-      const cyanCount = layer === 2 ? 6 : 13
+      const colorBucket = (layerIndex * 17) % OUTER_LAYER_NODE_COUNT
+      const cyanCount = 13
       colorMix = colorBucket < cyanCount
         ? 0.80 + random() * 0.15
         : 0.06 + random() * 0.16
@@ -258,7 +302,11 @@ function buildGraph(): GraphData {
   const degree = new Uint8Array(NODE_COUNT)
 
   const addEdge = (start: number, end: number) => {
-    if (start === end || degree[start] >= 5 || degree[end] >= 5) return false
+    const isCenterLink = start === 0 || end === 0
+    if (
+      start === end ||
+      (!isCenterLink && (degree[start] >= 5 || degree[end] >= 5))
+    ) return false
     const low = Math.min(start, end)
     const high = Math.max(start, end)
     const key = `${low}:${high}`
@@ -272,12 +320,14 @@ function buildGraph(): GraphData {
     const second = new THREE.Vector3().crossVectors(direction, perpendicular).normalize()
     const edgeLength = nodes[high].base.distanceTo(nodes[low].base)
     const curve = 0.004 + random() * 0.009 + edgeLength * 0.018
-    const seed = random()
+    // Negative seed marks only the center spokes as gold-only.
+    const seed = isCenterLink ? -1 : random()
 
     edges.push({
       start: low,
       end: high,
       seed,
+      visible: SHOW_OUTER_GRAPH_LINES || (nodes[low].layer < 2 && nodes[high].layer < 2),
       bendA: perpendicular.multiplyScalar(curve * (random() > 0.5 ? 1 : -1)),
       bendB: second.multiplyScalar(curve * (0.22 + random() * 0.32)),
     })
@@ -287,9 +337,45 @@ function buildGraph(): GraphData {
     return true
   }
 
+  // Every inner-layer node connects to the center and exactly four nearby 3D neighbours.
+  for (let index = 1; index < INNER_LAYER_END; index++) addEdge(0, index)
+  const remainingInnerConnections = new Uint8Array(INNER_LAYER_END)
+  remainingInnerConnections.fill(4, 1)
+
+  while (true) {
+    const start = Array.from({ length: INNER_LAYER_NODE_COUNT }, (_, offset) => offset + 1)
+      .sort((left, right) => (
+        remainingInnerConnections[right] - remainingInnerConnections[left]
+        || left - right
+      ))[0]
+    const needed = remainingInnerConnections[start]
+    if (needed === 0) break
+
+    const candidates = Array.from({ length: INNER_LAYER_NODE_COUNT }, (_, offset) => offset + 1)
+      .filter((candidate) => (
+        candidate !== start
+        && remainingInnerConnections[candidate] > 0
+        && !edgeKeys.has(`${Math.min(start, candidate)}:${Math.max(start, candidate)}`)
+      ))
+      .sort((left, right) => (
+        remainingInnerConnections[right] - remainingInnerConnections[left]
+        || nodes[start].base.distanceTo(nodes[left].base) - nodes[start].base.distanceTo(nodes[right].base)
+      ))
+
+    if (candidates.length < needed) {
+      throw new Error('Unable to create the four-neighbour inner-layer graph')
+    }
+
+    for (const candidate of candidates.slice(0, needed)) {
+      if (!addEdge(start, candidate)) continue
+      remainingInnerConnections[start]--
+      remainingInnerConnections[candidate]--
+    }
+  }
+
   for (let index = 0; index < NODE_COUNT; index++) {
     if (nodes[index].layer === 0) continue
-    const targetDegree = 2 + Math.floor(random() * 3)
+    const targetDegree = nodes[index].layer === 1 ? 5 : 2 + Math.floor(random() * 3)
     const candidates = nodes
       .map((node, candidate) => ({
         candidate,
@@ -332,7 +418,7 @@ function buildGraph(): GraphData {
     }
   }
 
-  for (let layer = 1; layer <= 3; layer++) {
+  for (let layer = 1; layer <= 2; layer++) {
     while (true) {
       const layerNodes = nodes
         .map((_, index) => index)
@@ -474,6 +560,10 @@ function buildGraph(): GraphData {
   outerLineGeometry.setAttribute('aEdgeSeed', new THREE.Float32BufferAttribute(outerLineSeeds, 1))
   outerLineGeometry.setAttribute('aPulsePosition', new THREE.Float32BufferAttribute(outerLinePulsePositions, 1))
   outerLineGeometry.setAttribute('aPulseStrength', new THREE.Float32BufferAttribute(outerLinePulseStrengths, 1))
+  outerLineGeometry.setAttribute(
+    'aVisibility',
+    new THREE.Float32BufferAttribute(new Float32Array(outerLineProgress.length).fill(1), 1),
+  )
 
   const outerSparkCount = outerNodeCount * 2
   const outerSparkPositions = new Float32Array(outerSparkCount * 3)
@@ -518,6 +608,7 @@ function buildGraph(): GraphData {
   const lineSeeds = new Float32Array(lineVertexCount)
   const linePulsePosition = new Float32Array(lineVertexCount)
   const linePulseStrength = new Float32Array(lineVertexCount)
+  const lineVisibility = new Float32Array(lineVertexCount)
   const point = new THREE.Vector3()
   let lineVertex = 0
 
@@ -528,10 +619,12 @@ function buildGraph(): GraphData {
       curvedPoint(point, edge, nodes, startProgress).toArray(linePositions, lineVertex * 3)
       lineProgress[lineVertex] = startProgress
       lineSeeds[lineVertex] = edge.seed
+      lineVisibility[lineVertex] = edge.visible ? 1 : 0
       lineVertex++
       curvedPoint(point, edge, nodes, endProgress).toArray(linePositions, lineVertex * 3)
       lineProgress[lineVertex] = endProgress
       lineSeeds[lineVertex] = edge.seed
+      lineVisibility[lineVertex] = edge.visible ? 1 : 0
       lineVertex++
     }
   })
@@ -542,6 +635,7 @@ function buildGraph(): GraphData {
   lineGeometry.setAttribute('aEdgeSeed', new THREE.BufferAttribute(lineSeeds, 1))
   lineGeometry.setAttribute('aPulsePosition', new THREE.BufferAttribute(linePulsePosition, 1))
   lineGeometry.setAttribute('aPulseStrength', new THREE.BufferAttribute(linePulseStrength, 1))
+  lineGeometry.setAttribute('aVisibility', new THREE.BufferAttribute(lineVisibility, 1))
 
   const pulsePositions = new Float32Array(MAX_PULSES * 3)
   const pulseSizes = new Float32Array(MAX_PULSES)
@@ -587,7 +681,12 @@ function spawnPulse(graph: GraphData, edgeIndex: number, from: number, hops: num
   })
 }
 
-export function InnerEnergyNetwork() {
+export type InnerEnergyNetworkProps = {
+  audioLevel: number
+  activityLevel: number
+}
+
+export function InnerEnergyNetwork({ audioLevel, activityLevel }: InnerEnergyNetworkProps) {
   const lineMaterialRef = useRef<THREE.ShaderMaterial>(null)
   const outerLineMaterialRef = useRef<THREE.ShaderMaterial>(null)
   const nodeMaterialRef = useRef<THREE.ShaderMaterial>(null)
@@ -599,6 +698,7 @@ export function InnerEnergyNetwork() {
   const transform = useMemo(() => new THREE.Object3D(), [])
   const color = useMemo(() => new THREE.Color(), [])
   const point = useMemo(() => new THREE.Vector3(), [])
+  const animationTimeRef = useRef(0)
   const { gl } = useThree()
   const pixelRatio = Math.min(gl.getPixelRatio(), 1.75)
 
@@ -635,9 +735,10 @@ export function InnerEnergyNetwork() {
     [pixelRatio],
   )
 
-  useFrame(({ clock }, delta) => {
-    const time = clock.elapsedTime
+  useFrame((_, delta) => {
     const frameDelta = Math.min(delta, 0.05)
+    animationTimeRef.current += frameDelta * (1 + activityLevel * 0.25 + audioLevel * 0.12)
+    const time = animationTimeRef.current
     if (lineMaterialRef.current) lineMaterialRef.current.uniforms.uTime.value = time
     if (outerLineMaterialRef.current) outerLineMaterialRef.current.uniforms.uTime.value = time * 0.72
     if (nodeMaterialRef.current) nodeMaterialRef.current.uniforms.uTime.value = time
@@ -657,10 +758,19 @@ export function InnerEnergyNetwork() {
         transform.position.copy(node.position)
         const activity = graph.nodeActivity[index]
         const heartbeat = index === 0
-          ? 1 + Math.sin(time * 1.85) * 0.025 + Math.pow(Math.max(0, Math.sin(time * 1.12)), 7) * 0.12
+          ? 1
+            + Math.sin(time * 1.85) * 0.025
+            + Math.pow(Math.max(0, Math.sin(time * 1.12)), 7) * (0.12 + audioLevel * 0.18)
           : 1
         const baseCoreSize = index === 0 ? 0.023 : 0.0072 + node.importance * 0.0084
-        const coreSize = baseCoreSize * heartbeat * (1 + activity * 0.55)
+        const localDepthRange = node.layer === 1 ? 0.13 : 0.5
+        const depth = THREE.MathUtils.clamp(
+          (node.position.z + localDepthRange) / (localDepthRange * 2),
+          0,
+          1,
+        )
+        const depthScale = node.layer === 1 ? THREE.MathUtils.lerp(0.82, 1.18, depth) : 1
+        const coreSize = baseCoreSize * heartbeat * (1 + activity * 0.55) * depthScale
         transform.scale.setScalar(coreSize)
         transform.rotation.set(
           node.phase.x * 0.1 + Math.sin(time * node.frequency.x) * 0.16,
@@ -670,7 +780,6 @@ export function InnerEnergyNetwork() {
         transform.updateMatrix()
         nodeCoreRef.current.setMatrixAt(index, transform.matrix)
 
-        const depth = THREE.MathUtils.clamp((node.position.z + 0.5) / 1.0, 0, 1)
         if (node.colorMix > 0.72) color.setRGB(0.055, 0.76 + depth * 0.18, 1.18)
         else color.setRGB(1.0, 0.40 + depth * 0.18, 0.045)
         color.multiplyScalar(
@@ -702,22 +811,33 @@ export function InnerEnergyNetwork() {
     if (time >= graph.nextPulseAt && graph.pulses.length < MAX_PULSES - 2) {
       const candidateA = Math.floor(graph.random() * NODE_COUNT)
       const candidateB = Math.floor(graph.random() * NODE_COUNT)
-      const source = graph.nodes[candidateA].importance > graph.nodes[candidateB].importance ? candidateA : candidateB
-      const available = graph.neighbours[source]
+      const preferredSource = graph.nodes[candidateA].importance > graph.nodes[candidateB].importance
+        ? candidateA
+        : candidateB
+      const visibleSources = graph.neighbours
+        .map((edgeIndices, nodeIndex) => ({ edgeIndices, nodeIndex }))
+        .filter(({ edgeIndices }) => edgeIndices.some((edgeIndex) => graph.edges[edgeIndex].visible))
+      const source = graph.neighbours[preferredSource].some((edgeIndex) => graph.edges[edgeIndex].visible)
+        ? preferredSource
+        : visibleSources[Math.floor(graph.random() * visibleSources.length)].nodeIndex
+      const available = graph.neighbours[source].filter((edgeIndex) => graph.edges[edgeIndex].visible)
       if (available.length) spawnPulse(graph, available[Math.floor(graph.random() * available.length)], source, 0)
-      graph.nextPulseAt = time + 1.15 + graph.random() * 1.75
+      const pulseCadence = 1 + activityLevel * 0.9
+      graph.nextPulseAt = time + (1.15 + graph.random() * 1.75) / pulseCadence
     }
 
     for (let index = graph.pulses.length - 1; index >= 0; index--) {
       const pulse = graph.pulses[index]
-      pulse.progress += frameDelta * pulse.speed
+      pulse.progress += frameDelta * pulse.speed * (1 + activityLevel * 0.32)
       if (pulse.progress < 1) continue
 
       graph.nodeActivity[pulse.to] = Math.max(graph.nodeActivity[pulse.to], pulse.strength)
       graph.pulses.splice(index, 1)
       if (pulse.hops >= 4 || graph.random() > 0.74) continue
 
-      const nextEdges = graph.neighbours[pulse.to].filter((edgeIndex) => edgeIndex !== pulse.edge)
+      const nextEdges = graph.neighbours[pulse.to].filter(
+        (edgeIndex) => edgeIndex !== pulse.edge && graph.edges[edgeIndex].visible,
+      )
       if (!nextEdges.length) continue
       const nextEdge = nextEdges[Math.floor(graph.random() * nextEdges.length)]
       spawnPulse(graph, nextEdge, pulse.to, pulse.hops + 1, pulse.strength * 0.86)

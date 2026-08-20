@@ -1,30 +1,53 @@
 {
-  "name": "mat-presence-orb",
-  "private": true,
+  "name": "@panamera-network/mat-presence-orb",
   "version": "0.1.0",
+  "description": "Reusable real-time MAT Presence Orb visualization for React and Three.js.",
   "type": "module",
+  "files": [
+    "dist"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "sideEffects": false,
   "packageManager": "pnpm@11.19.0",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "typecheck": "tsc -b --pretty false",
-    "preview": "vite preview"
+    "dev": "vite --config vite.demo.config.ts",
+    "build": "vite build && tsc -p tsconfig.lib.json",
+    "build:demo": "vite build --config vite.demo.config.ts",
+    "typecheck": "tsc -p tsconfig.check.json --pretty false",
+    "lint": "eslint src demo vite.config.ts vite.demo.config.ts",
+    "preview": "vite preview --config vite.demo.config.ts",
+    "prepack": "pnpm build"
   },
-  "dependencies": {
-    "@react-three/drei": "latest",
-    "@react-three/fiber": "latest",
-    "@react-three/postprocessing": "latest",
-    "postprocessing": "latest",
-    "react": "latest",
-    "react-dom": "latest",
-    "three": "latest"
+  "peerDependencies": {
+    "@react-three/fiber": "^9.7.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "three": "^0.185.1"
   },
   "devDependencies": {
-    "@types/react": "latest",
-    "@types/react-dom": "latest",
-    "@types/three": "latest",
-    "@vitejs/plugin-react": "latest",
-    "typescript": "latest",
-    "vite": "latest"
+    "@eslint/js": "10.0.1",
+    "@react-three/fiber": "9.7.0",
+    "@types/node": "24.10.13",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.4",
+    "@types/three": "0.185.4",
+    "@vitejs/plugin-react": "6.0.5",
+    "eslint": "10.8.1",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.11.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "three": "0.185.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.67.0",
+    "vite": "8.2.1"
   }
 }

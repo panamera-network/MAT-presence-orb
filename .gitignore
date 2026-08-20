@@ -1,5 +1,7 @@
 node_modules
 dist
+demo-dist
+.pnpm-store
 *.local
 *.log
 *.tsbuildinfo

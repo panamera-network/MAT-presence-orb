@@ -1,0 +1,12 @@
+.orb-demo {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(circle at center, #020409 0%, #000 55%);
+}
+
+.orb-demo__presence {
+  width: 100%;
+  height: 100%;
+}
+

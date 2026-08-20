@@ -1,12 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
 import * as THREE from 'three'
-import {
-  haloFragment,
-  haloVertex,
-  middlePlasmaFragment,
-  middlePlasmaVertex,
-} from '../shaders/coreShaders'
+import { middlePlasmaFragment, middlePlasmaVertex } from '../shaders/coreShaders'
 import {
   filamentFragment,
   filamentVertex,
@@ -14,7 +9,12 @@ import {
   particleVertex,
 } from '../shaders/fieldShaders'
 import { createSeededRandom } from '../utils/seededRandom'
-import { InnerEnergyNetwork } from './InnerEnergyNetwork'
+import type { MatPresenceState } from '../types'
+import {
+  createGeodesicShell,
+  createInnerLayerAnchors,
+  InnerEnergyNetwork,
+} from './InnerEnergyNetwork'
 import { JarvisOuterLayer } from './JarvisOuterLayer'
 
 type Uniforms = Record<string, { value: unknown }>
@@ -25,50 +25,24 @@ function useAnimatedMaterial(materialRef: React.RefObject<THREE.ShaderMaterial |
   })
 }
 
-function CoreHalo({ scale, color, intensity, speed }: { scale: number; color: string; intensity: number; speed: number }) {
+function MiddlePlasmaCorona({
+  energyLevel,
+  audioLevel,
+}: {
+  energyLevel: number
+  audioLevel: number
+}) {
   const materialRef = useRef<THREE.ShaderMaterial>(null)
-  const meshRef = useRef<THREE.Mesh>(null)
-  const { camera } = useThree()
-  useAnimatedMaterial(materialRef, speed)
-
-  const uniforms = useMemo<Uniforms>(
-    () => ({
-      uTime: { value: 0 },
-      uIntensity: { value: intensity },
-      uColor: { value: new THREE.Color(color) },
-    }),
-    [color, intensity],
-  )
-
-  useFrame(() => {
-    meshRef.current?.quaternion.copy(camera.quaternion)
-  })
-
-  return (
-    <mesh ref={meshRef} scale={scale} renderOrder={-1}>
-      <planeGeometry args={[2, 2]} />
-      <shaderMaterial
-        ref={materialRef}
-        vertexShader={haloVertex}
-        fragmentShader={haloFragment}
-        uniforms={uniforms}
-        transparent
-        depthWrite={false}
-        depthTest={false}
-        blending={THREE.AdditiveBlending}
-      />
-    </mesh>
-  )
-}
-
-function MiddlePlasmaCorona() {
-  const materialRef = useRef<THREE.ShaderMaterial>(null)
-  useAnimatedMaterial(materialRef, 0.82)
+  useAnimatedMaterial(materialRef, 0.82 + energyLevel * 0.16)
 
   const uniforms = useMemo<Uniforms>(() => ({ uTime: { value: 0 } }), [])
 
   return (
-    <mesh frustumCulled={false} renderOrder={1}>
+    <mesh
+      scale={1 + energyLevel * 0.012 + audioLevel * 0.025}
+      frustumCulled={false}
+      renderOrder={1}
+    >
       <sphereGeometry args={[1.12, 48, 32]} />
       <shaderMaterial
         ref={materialRef}
@@ -87,7 +61,6 @@ function MiddlePlasmaCorona() {
 
 function EnergyFilaments() {
   const materialRef = useRef<THREE.ShaderMaterial>(null)
-  const groupRef = useRef<THREE.Group>(null)
   useAnimatedMaterial(materialRef)
 
   const geometry = useMemo(() => {
@@ -95,38 +68,51 @@ function EnergyFilaments() {
     const positions: number[] = []
     const progress: number[] = []
     const seeds: number[] = []
-    const filamentCount = 31
+    const innerAnchors = createInnerLayerAnchors()
+    const filamentCount = innerAnchors.length
     const segmentCount = 46
+    const shellDirections = createGeodesicShell(3).directions
+    const usedOuterNodes = new Set<number>()
+    const innerCoreWorldScale = 1.1799 * 0.90
+    const outerNodeWorldRadius = 0.555 * innerCoreWorldScale
 
     for (let filament = 0; filament < filamentCount; filament++) {
       const seed = random()
-      const theta = random() * Math.PI * 2
-      const phi = Math.acos(2 * random() - 1)
-      const direction = new THREE.Vector3(
-        Math.sin(phi) * Math.cos(theta),
-        Math.cos(phi),
-        Math.sin(phi) * Math.sin(theta),
-      )
-      const tangent = new THREE.Vector3(-direction.z, random() * 0.5 - 0.25, direction.x).normalize()
-      const bitangent = new THREE.Vector3().crossVectors(direction, tangent).normalize()
-      const reach = 0.92 + random() * 1.18
-      const frequencyA = 2.0 + random() * 4.0
-      const frequencyB = 3.0 + random() * 5.0
+      const start = innerAnchors[filament].clone().multiplyScalar(innerCoreWorldScale)
+      const startDirection = innerAnchors[filament].clone().normalize()
+      const outerNodeIndex = shellDirections
+        .map((direction, index) => ({
+          direction,
+          index,
+          distance: direction.distanceToSquared(startDirection),
+        }))
+        .filter(({ index }) => !usedOuterNodes.has(index))
+        .sort((left, right) => left.distance - right.distance)[0].index
+      usedOuterNodes.add(outerNodeIndex)
+
+      const end = shellDirections[outerNodeIndex].clone().multiplyScalar(outerNodeWorldRadius)
+      const travelDirection = end.clone().sub(start).normalize()
+      const reference = Math.abs(travelDirection.y) < 0.84
+        ? new THREE.Vector3(0, 1, 0)
+        : new THREE.Vector3(1, 0, 0)
+      const tangent = new THREE.Vector3().crossVectors(travelDirection, reference).normalize()
+      tangent.applyAxisAngle(travelDirection, (random() - 0.5) * 1.2)
+      const bitangent = new THREE.Vector3().crossVectors(travelDirection, tangent).normalize()
+      const frequencyA = 1.2 + random() * 1.8
+      const frequencyB = 1.6 + random() * 2.4
       const phase = random() * Math.PI * 2
-      const bias = new THREE.Vector3(random() - 0.5, random() - 0.5, random() - 0.5).multiplyScalar(0.18)
       let previous: THREE.Vector3 | null = null
 
       for (let index = 0; index <= segmentCount; index++) {
         const t = index / segmentCount
-        const radial = 0.08 + reach * Math.pow(t, 0.82)
-        const curlA = Math.sin(t * frequencyA * Math.PI + phase) * (0.08 + t * 0.16)
-        const curlB = Math.sin(t * frequencyB * Math.PI + phase * 1.7) * (0.05 + t * 0.11)
-        const point = direction
+        const curlEnvelope = Math.pow(Math.sin(t * Math.PI), 0.72)
+        const curlA = Math.sin(t * frequencyA * Math.PI + phase) * 0.018 * curlEnvelope
+        const curlB = Math.sin(t * frequencyB * Math.PI + phase * 1.7) * 0.012 * curlEnvelope
+        const point = start
           .clone()
-          .multiplyScalar(radial)
+          .lerp(end, t)
           .addScaledVector(tangent, curlA)
           .addScaledVector(bitangent, curlB)
-          .addScaledVector(bias, t * t)
 
         if (previous) {
           positions.push(previous.x, previous.y, previous.z, point.x, point.y, point.z)
@@ -146,18 +132,8 @@ function EnergyFilaments() {
 
   const uniforms = useMemo<Uniforms>(() => ({ uTime: { value: 0 } }), [])
 
-  useFrame(({ clock }) => {
-    if (!groupRef.current) return
-    const t = clock.elapsedTime
-    groupRef.current.rotation.set(
-      Math.sin(t * 0.17) * 0.14,
-      Math.sin(t * 0.11 + 1.7) * 0.20,
-      Math.sin(t * 0.29 + 0.8) * 0.055,
-    )
-  })
-
   return (
-    <group ref={groupRef}>
+    <group>
       <lineSegments geometry={geometry}>
         <shaderMaterial
           ref={materialRef}
@@ -250,35 +226,63 @@ function ParticleField() {
 // Inner Core is visually locked. Review surrounding layers through these switches.
 const SHOW_INNER_CORE = true
 const SHOW_MIDDLE_CORE = true
-const SHOW_CYAN_MIDDLE_SHELL = false
-const SHOW_BLUE_MIDDLE_SHELL = false
 const SHOW_OUTER_LAYER = true
-const SHOW_OUTER_FILAMENTS = false
+const SHOW_OUTER_FILAMENTS = true
 const SHOW_EXTERNAL_PARTICLES = false
-const ENABLE_OUTER_ROTATION = false
 const INTERIOR_CORE_SCALE = 0.90
 
-export function EnergyCore() {
+const STATE_ENERGY: Record<MatPresenceState, number> = {
+  idle: 0,
+  listening: 0.48,
+  thinking: 0.72,
+  speaking: 0.88,
+  error: 1,
+}
+
+export type EnergyCoreProps = {
+  state: MatPresenceState
+  audioLevel: number
+  activityLevel: number
+}
+
+export function EnergyCore({ state, audioLevel, activityLevel }: EnergyCoreProps) {
   const groupRef = useRef<THREE.Group>(null)
+  const stateEnergy = STATE_ENERGY[state]
+  const energyLevel = THREE.MathUtils.clamp(
+    stateEnergy * 0.24 + activityLevel * 0.52 + audioLevel * 0.24,
+    0,
+    1,
+  )
+  const outerMotionLevel = state === 'idle' && activityLevel < 0.05
+    ? 0
+    : THREE.MathUtils.clamp(stateEnergy * 0.28 + activityLevel * 0.72, 0, 1)
 
   useFrame(({ clock }) => {
     if (!groupRef.current) return
     const t = clock.elapsedTime
-    const breath = 1 + Math.sin(t * 1.14) * 0.006 + Math.sin(t * 2.73 + 0.8) * 0.003
+    const breathStrength = 0.006 + energyLevel * 0.002 + audioLevel * 0.006
+    const breath = 1
+      + Math.sin(t * (1.14 + energyLevel * 0.2)) * breathStrength
+      + Math.sin(t * 2.73 + 0.8) * breathStrength * 0.5
     groupRef.current.scale.setScalar(breath)
-    groupRef.current.position.y = Math.sin(t * 0.47) * 0.035 + Math.sin(t * 0.19) * 0.018
+    const drift = 1 + energyLevel * 0.25
+    groupRef.current.position.y = (
+      Math.sin(t * 0.47) * 0.035 + Math.sin(t * 0.19) * 0.018
+    ) * drift
   })
 
   return (
     <group ref={groupRef}>
       <group scale={INTERIOR_CORE_SCALE}>
-        {SHOW_INNER_CORE && <InnerEnergyNetwork />}
+        {SHOW_INNER_CORE && (
+          <InnerEnergyNetwork audioLevel={audioLevel} activityLevel={energyLevel} />
+        )}
         {SHOW_MIDDLE_CORE && (
-          <MiddlePlasmaCorona />
+          <MiddlePlasmaCorona energyLevel={energyLevel} audioLevel={audioLevel} />
         )}
       </group>
       {SHOW_OUTER_LAYER && (
-        <JarvisOuterLayer rotationEnabled={ENABLE_OUTER_ROTATION} />
+        <JarvisOuterLayer motionLevel={outerMotionLevel} />
       )}
       {SHOW_OUTER_FILAMENTS && <EnergyFilaments />}
       {SHOW_EXTERNAL_PARTICLES && <ParticleField />}

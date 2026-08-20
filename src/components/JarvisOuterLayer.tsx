@@ -649,23 +649,25 @@ function MasterSet({
   rotationSpeed,
   rotationSpeedX,
   rotationSpeedY,
-  rotationEnabled,
+  motionLevel,
 }: {
   rotationOffset?: number
   rotationSpeed: number
   rotationSpeedX: number
   rotationSpeedY: number
-  rotationEnabled: boolean
+  motionLevel: number
 }) {
   const mechanismRef = useRef<THREE.Group>(null)
+  const motionTimeRef = useRef(0)
   const connectorGeometry = useMemo(() => createMasterConnectorGeometry(), [])
   const endpointConnectorGeometry = useMemo(() => createMasterEndpointConnectorGeometry(), [])
   const outlineBlockConnectorGeometry = useMemo(() => createOutlineBlockConnectorGeometry(), [])
   const markerBridgeGeometry = useMemo(() => createMarkerBridgeGeometry(), [])
 
-  useFrame(({ clock }) => {
+  useFrame((_, delta) => {
     if (mechanismRef.current) {
-       const time = rotationEnabled ? clock.elapsedTime : 0
+      motionTimeRef.current += Math.min(delta, 0.05) * motionLevel
+      const time = motionTimeRef.current
       mechanismRef.current.rotation.x = time * rotationSpeedX
       mechanismRef.current.rotation.y = time * rotationSpeedY
       mechanismRef.current.rotation.z = rotationOffset + time * rotationSpeed
@@ -723,7 +725,7 @@ function MasterSet({
   )
 }
 
-export function JarvisOuterLayer({ rotationEnabled = true }: { rotationEnabled?: boolean }) {
+export function JarvisOuterLayer({ motionLevel = 0 }: { motionLevel?: number }) {
   return (
     <group>
       <group rotation={[THREE.MathUtils.degToRad(10), THREE.MathUtils.degToRad(10), 0]}>
@@ -731,7 +733,7 @@ export function JarvisOuterLayer({ rotationEnabled = true }: { rotationEnabled?:
           rotationSpeed={0.035} 
           rotationSpeedX={0.018} 
           rotationSpeedY={0.012} 
-          rotationEnabled={rotationEnabled}
+          motionLevel={motionLevel}
         />
       </group>
       <group
@@ -743,7 +745,7 @@ export function JarvisOuterLayer({ rotationEnabled = true }: { rotationEnabled?:
           rotationSpeed={-0.024}
           rotationSpeedX={-0.014}
           rotationSpeedY={0.021}
-          rotationEnabled={rotationEnabled}
+          motionLevel={motionLevel}
         />
       </group>
     </group>
